@@ -112,6 +112,8 @@
                                 <argument>${settings.localRepository}/org/jmeos/meos/1.0/meos-1.0.jar</argument>
                                 <argument>--out</argument>
                                 <argument>${project.build.directory}/generated-sources/spark-sql</argument>
+                                <argument>--gaps</argument>
+                                <argument>${project.basedir}/tools/sql-surface-gaps.txt</argument>
                             </arguments>
                         </configuration>
                     </execution>
