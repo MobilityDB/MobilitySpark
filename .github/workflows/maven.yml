@@ -4,6 +4,12 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  # The build derives the catalog and libmeos at MobilityDB master and generates the bindings from
+  # them, so a daily run on main is the refresh: a change of master that breaks the bindings fails
+  # it, though nothing in this repository changed.
+  schedule:
+    - cron: '27 7 * * *'
+  workflow_dispatch:
 
 jobs:
   # The tree is checked before anything is built: the four rules read
