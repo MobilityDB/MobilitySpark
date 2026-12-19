@@ -64,4 +64,6 @@ writes it, and how MobilitySpark meets each part of it.
 
 The SQL surface is the generated `MobilitySparkSql.registerAll()`, beside which MobilitySpark
 registers its own functions, `mobilitysparkVersion` and `mobilitysparkFullVersion`
-(`org.mobilitydb.spark.sql.MobilitySparkVersion`).
+(`org.mobilitydb.spark.sql.MobilitySparkVersion`), which `tools/codegen_jvm.py --engine spark-sql
+--binding MobilitySpark` generates from the binding's name and the project version the build writes
+into `mobilityspark/version.properties`.
