@@ -122,6 +122,10 @@
                                 <argument>${project.build.directory}/generated-sources/spark-sql</argument>
                                 <argument>--gaps</argument>
                                 <argument>${project.basedir}/tools/sql-surface-gaps.txt</argument>
+                                <!-- The binding's name, from which codegen_jvm.py writes its version pair,
+                                     MobilitySparkVersion -->
+                                <argument>--binding</argument>
+                                <argument>MobilitySpark</argument>
                             </arguments>
                         </configuration>
                     </execution>
