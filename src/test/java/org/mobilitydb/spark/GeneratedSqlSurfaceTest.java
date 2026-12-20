@@ -402,22 +402,26 @@ class GeneratedSqlSurfaceTest {
     }
 
     /** The text of an append aggregate over the values, given out of time order, and the further
-     * arguments, each value in a partition of its own, as #windowAggregate reads a window
-     * aggregate. */
+     * arguments, each value in a partition of its own, the query stating the order of the rows by
+     * their start timestamp through the window the aggregate runs over, since a grouped call in
+     * Spark states none, as #windowAggregate reads a window aggregate. */
     private static String appendAggregate(String agg, String in, String args, String... values) {
         StringBuilder rows = new StringBuilder();
         for (String v : values) {
             rows.append(rows.length() == 0 ? "" : ", ").append("('").append(v).append("')");
         }
-        return (String) scalar("SELECT asText(" + agg + "(v" + args + ")) FROM (SELECT /*+ REPARTITION("
-                + values.length + ") */ " + in + "(s) AS v FROM VALUES " + rows + " AS t(s))");
+        return (String) scalar("SELECT asText(" + agg + "(v" + args + ") OVER (ORDER BY startTimestamp(v) "
+                + "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)) FROM (SELECT /*+ REPARTITION("
+                + values.length + ") */ " + in + "(s) AS v FROM VALUES " + rows + " AS t(s)) LIMIT 1");
     }
 
     @Test
     void appendAggregatesAnswerWhatMobilityDBAnswersOrderedByTime() {
         // What MobilityDB answers for the same aggregate over the same values ordered by their
         // start timestamp, with the time zone set to UTC; the values come in another order, each
-        // in a partition of its own, so the aggregate orders them whatever order it receives.
+        // in a partition of its own, and the query states their order, as a MobilityDB caller
+        // writes appendInstant(v ORDER BY startTimestamp(v)): the aggregate folds the rows in the
+        // order it receives them.
         assertEquals("[1@2001-01-01 00:00:00+00, 2@2001-01-02 00:00:00+00, 3@2001-01-03 00:00:00+00]",
             appendAggregate("appendInstantAgg", "tintFromText", "",
                 "3@2001-01-03 00:00:00+00", "1@2001-01-01 00:00:00+00", "2@2001-01-02 00:00:00+00"));
