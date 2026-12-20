@@ -10,6 +10,28 @@ on:
   schedule:
     - cron: '27 7 * * *'
   workflow_dispatch:
+  # JMEOS calls this workflow on each of its pull requests, so a change of the generator or the jar
+  # is built and tested here, by these very steps, before it merges. The caller names the JMEOS it
+  # brings and the commit of this repository to test; a run of this repository's own reads none of
+  # them, and each step below falls back to what it reads when it runs alone.
+  workflow_call:
+    inputs:
+      consumer-repository:
+        description: The repository of this binding the caller tests, MobilityDB/MobilitySpark.
+        type: string
+        required: true
+      consumer-ref:
+        description: The ref of this binding the caller tests; empty is its default branch.
+        type: string
+        default: ""
+      jmeos-repository:
+        description: The JMEOS repository the jar and the generator are built from.
+        type: string
+        required: true
+      jmeos-ref:
+        description: The JMEOS commit the jar and the generator are built from.
+        type: string
+        required: true
 
 jobs:
   # The tree is checked before anything is built: the four rules read
@@ -25,6 +47,9 @@ jobs:
         run: git config --global init.defaultBranch main
 
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.consumer-repository || github.repository }}
+          ref: ${{ inputs.consumer-ref }}
 
       - name: Refuse tracked build output, skipped suites and stale pins
         uses: MobilityDB/MEOS-API/.github/actions/check-tree-hygiene@master
@@ -39,6 +64,9 @@ jobs:
         run: git config --global init.defaultBranch main
 
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.consumer-repository || github.repository }}
+          ref: ${{ inputs.consumer-ref }}
 
       - name: Set up Java 21
         uses: actions/setup-java@v6
@@ -69,15 +97,15 @@ jobs:
           cp "${{ steps.provision.outputs.catalog-path }}" tools/meos-idl.json
           echo "LD_LIBRARY_PATH=/usr/local/lib" >> "$GITHUB_ENV"
 
-      - name: Check out JMEOS at master
-        # The JMEOS jar (org.jmeos:meos:1.0) is built from JMEOS main against the SAME
-        # master-derived catalog and libmeos as above — so the jar's FFI surface can never
-        # drift from the catalog the generator reads, and JMEOS tracks master in lockstep
-        # with this binding.
+      - name: Check out JMEOS
+        # The JMEOS jar (org.jmeos:meos:1.0) is built from JMEOS main, or from the commit a JMEOS
+        # pull request calls this workflow with, against the SAME master-derived catalog and
+        # libmeos as above — so the jar's FFI surface can never drift from the catalog the
+        # generator reads, and JMEOS tracks master in lockstep with this binding.
         uses: actions/checkout@v7
         with:
-          repository: MobilityDB/JMEOS
-          ref: main
+          repository: ${{ inputs.jmeos-repository || 'MobilityDB/JMEOS' }}
+          ref: ${{ inputs.jmeos-ref || 'main' }}
           path: jmeos
 
       - name: Stage the JVM generator JMEOS owns
