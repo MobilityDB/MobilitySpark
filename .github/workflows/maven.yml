@@ -139,10 +139,11 @@ jobs:
 
       - name: Build + generate + unit tests
         # generate-sources runs the catalog-driven UDF generator; test exercises the
-        # generated surface against libmeos through JMEOS.
+        # generated surface against libmeos through JMEOS; package writes the jar a Spark
+        # server loads.
         run: |
           set -o pipefail
-          mvn -B clean test | tee "$RUNNER_TEMP/build.log"
+          mvn -B clean package | tee "$RUNNER_TEMP/build.log"
 
       # The build prints no warning: Maven's [WARNING] lines and the WARNING:
       # lines JUnit and the JVM print during the tests. One of either fails
@@ -165,3 +166,27 @@ jobs:
         with:
           log: ${{ runner.temp }}/build.log
           min-tests: "41"
+
+      # What a Spark server needs beyond Spark itself to run this binding, all from this run:
+      # the jar, the JMEOS jar with the libraries it reaches libmeos through, and the libmeos
+      # that JMEOS jar is generated against. Spark's own jars stay out, since the server
+      # brings them. MobilityAPI's conformance job starts Spark Connect with this runtime and
+      # compares the answers of its tier with those over MobilityDB; the daily run on main
+      # keeps the runtime current with MobilityDB master.
+      - name: Collect the runtime a Spark server loads
+        run: |
+          mvn -B -q dependency:copy-dependencies -DincludeScope=runtime \
+            -DincludeGroupIds=org.jmeos,com.github.jnr,org.ow2.asm \
+            -DoutputDirectory="$RUNNER_TEMP/runtime/jars"
+          cp target/SparkMeos-1.0-SNAPSHOT.jar "$RUNNER_TEMP/runtime/jars/"
+          mkdir -p "$RUNNER_TEMP/runtime/lib"
+          cp -L /usr/local/lib/libmeos.so "$RUNNER_TEMP/runtime/lib/"
+          ls -l "$RUNNER_TEMP/runtime/jars" "$RUNNER_TEMP/runtime/lib"
+
+      - name: Keep the runtime
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobilityspark-runtime-linux_amd64
+          path: ${{ runner.temp }}/runtime
+          if-no-files-found: error
+          retention-days: 14
