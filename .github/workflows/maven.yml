@@ -167,21 +167,24 @@ jobs:
           log: ${{ runner.temp }}/build.log
           min-tests: "41"
 
-      # What a Spark server needs beyond Spark itself to run this binding, all from this run:
-      # the jar, the JMEOS jar with the libraries it reaches libmeos through, and the libmeos
-      # that JMEOS jar is generated against. Spark's own jars stay out, since the server
-      # brings them. MobilityAPI's conformance job starts Spark Connect with this runtime and
+      # The jars a Spark server needs beyond Spark itself to run this binding, all from this
+      # run: the jar and the JMEOS jar with the libraries it reaches libmeos through. Spark's
+      # own jars stay out, since the server brings them, and so does libmeos: it links the
+      # GDAL this runner builds, so the server loads a libmeos built where it runs, from the
+      # MobilityDB commit that MOBILITYDB_COMMIT names, the commit whose catalog the JMEOS
+      # jar binds. MobilityAPI's conformance job starts Spark Connect with these jars and
       # compares the answers of its tier with those over MobilityDB; the daily run on main
-      # keeps the runtime current with MobilityDB master.
+      # keeps them current with MobilityDB master.
       - name: Collect the runtime a Spark server loads
         run: |
           mvn -B -q dependency:copy-dependencies -DincludeScope=runtime \
             -DincludeGroupIds=org.jmeos,com.github.jnr,org.ow2.asm \
             -DoutputDirectory="$RUNNER_TEMP/runtime/jars"
           cp target/SparkMeos-1.0-SNAPSHOT.jar "$RUNNER_TEMP/runtime/jars/"
-          mkdir -p "$RUNNER_TEMP/runtime/lib"
-          cp -L /usr/local/lib/libmeos.so "$RUNNER_TEMP/runtime/lib/"
-          ls -l "$RUNNER_TEMP/runtime/jars" "$RUNNER_TEMP/runtime/lib"
+          git -C "${{ steps.provision.outputs.mobilitydb-src }}" rev-parse HEAD \
+            > "$RUNNER_TEMP/runtime/MOBILITYDB_COMMIT"
+          ls -l "$RUNNER_TEMP/runtime/jars"
+          cat "$RUNNER_TEMP/runtime/MOBILITYDB_COMMIT"
 
       - name: Keep the runtime
         uses: actions/upload-artifact@v7
