@@ -970,4 +970,29 @@ class AggregatesCatalogTest {
                 }
             }));
     }
+
+    /** Each aggregate over the frames of a window that grows and of one that slides answers what it
+     * answers over the rows of each frame: Spark reads the result of the state after each row of a
+     * growing window, and folds the next row into the state it has read. */
+    @TestFactory
+    Stream<DynamicTest> aWindowAnswersWhatItsRowsAnswer() {
+        String rows = "(SELECT i, tintFromText(concat(i, '@2001-01-', lpad(i + 1, 2, '0'))) AS v FROM range(0, 20) AS r(i))";
+        return Stream.of("numInstants(tCount(v))", "numInstants(tSum(v))", "numInstants(appendInstantAgg(v))",
+                "numInstants(mergeAgg(v))", "numValues(setUnionAgg(CAST(i AS INT)))", "Xmin(extent(v))",
+                "Xmax(extent(v))")
+            .flatMap(agg -> Stream.of("UNBOUNDED", "4").map(from -> DynamicTest.dynamicTest(agg + " from " + from, () -> {
+                String windowed = agg.substring(0, agg.length() - 1) + " OVER (ORDER BY i ROWS BETWEEN "
+                    + from + " PRECEDING AND CURRENT ROW))";
+                java.util.List<org.apache.spark.sql.Row> got =
+                    spark.sql("SELECT i, " + windowed + " FROM " + rows + " ORDER BY i").collectAsList();
+                assertEquals(20, got.size());
+                for (int k = 0; k < 20; k++) {
+                    double held = from.equals("4") ? Math.min(k + 1, 5) : k + 1;
+                    Object g = got.get(k).get(1);
+                    double expected = agg.startsWith("Xmax") ? k : agg.startsWith("Xmin") ? k + 1 - held : held;
+                    assertEquals(expected, g == null ? null : ((Number) g).doubleValue(),
+                        "row " + k);
+                }
+            })));
+    }
 }
