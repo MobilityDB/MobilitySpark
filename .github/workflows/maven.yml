@@ -165,7 +165,7 @@ jobs:
         uses: MobilityDB/MEOS-API/.github/actions/check-test-outcome@master
         with:
           log: ${{ runner.temp }}/build.log
-          min-tests: "41"
+          min-tests: "42"
 
       # The jars a Spark server needs beyond Spark itself to run this binding, all from this
       # run: the jar and the JMEOS jar with the libraries it reaches libmeos through. Spark's

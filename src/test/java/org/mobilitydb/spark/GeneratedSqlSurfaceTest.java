@@ -41,6 +41,7 @@ import org.mobilitydb.spark.sql.types.TInt;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -288,6 +289,55 @@ class GeneratedSqlSurfaceTest {
         assertEquals(1, pairs.size());
         assertEquals(1, pairs.get(0).get(0));
         assertEquals(2, pairs.get(0).get(1));
+    }
+
+    /** The rows a query answers as text, the binary values within them included. */
+    private static String text(String expression) {
+        return (String) scalar("SELECT to_json(struct(" + expression + "))");
+    }
+
+    /**
+     * A call leaving out the time origin answers the one stating the Monday 2000-01-03, the
+     * origin of a width of days: '-infinity', the default of the signature in MobilityDB, which
+     * reaches MEOS as it is, no Spark timestamp or date stating it.
+     */
+    @Test
+    void aCallLeavingOutTheTimeOriginTakesTheOneOfItsWidth() {
+        String ts = "TIMESTAMP '2001-06-13 00:00:00'";
+        String origin = "TIMESTAMP '2000-01-03 00:00:00'";
+        String week = "INTERVAL '7' DAY";
+        assertEquals("{2@2020-01-02 00:00:00+00}", scalar(
+                "SELECT asText(tsample(tfloatFromText('[1@2020-01-01 00:00:00+00, "
+                + "3@2020-01-03 00:00:00+00]'), INTERVAL '2' DAY))"));
+        assertEquals("[2001-06-11 00:00:00+00, 2001-06-18 00:00:00+00)",
+                scalar("SELECT asText(getBin(" + ts + ", " + week + "))"));
+        assertEquals("[2001-06-11, 2001-06-18)",
+                scalar("SELECT asText(getBin(DATE '2001-06-13', " + week + "))"));
+        String box = "stboxFromText('STBOX XT(((1,1),(3,3)),[2020-01-01 00:00:00+00,2020-01-09 00:00:00+00])')";
+        String tbox = "tboxFromText('TBOXFLOAT XT([1,3],[2020-01-01 00:00:00+00,2020-01-09 00:00:00+00])')";
+        String days = "tfloatFromText('[1@2020-01-01, 20@2020-01-20]')";
+        String trip = tgeompoint("[Point(0 0)@2020-01-01, Point(9 9)@2020-01-20]");
+        for (String call : new String[] {
+                "tsample(" + days + ", " + week, "tprecision(" + days + ", " + week,
+                "tprecision(" + ts + ", " + week, "timeBins(" + tint + ", " + week,
+                "bins(tstzspanFromText('[2020-01-01, 2020-01-20]'), " + week,
+                "timeSplit(" + tint + ", " + week, "timeSplit(" + trip + ", " + week,
+                "timeBoxes(" + days + ", " + week, "timeBoxes(" + trip + ", " + week,
+                "timeTiles(" + box + ", " + week, "timeTiles(" + tbox + ", " + week,
+                "getStboxTimeTile(" + ts + ", " + week, "getTBoxTimeTile(" + ts + ", " + week}) {
+            assertNotEquals("{}", text(call + ")"), call);
+            assertEquals(text(call + ", " + origin + ")"), text(call + ")"), call);
+        }
+        for (String[] call : new String[][] {
+                {"valueTimeSplit(" + days + ", CAST(1 AS DOUBLE), " + week, "CAST(0 AS DOUBLE)"},
+                {"valueTimeBoxes(" + days + ", CAST(1 AS DOUBLE), " + week, "CAST(0 AS DOUBLE)"},
+                {"valueTimeTiles(" + tbox + ", CAST(1 AS DOUBLE), " + week, "CAST(0 AS DOUBLE)"}}) {
+            assertNotEquals("{}", text(call[0] + ")"), call[0]);
+            assertEquals(text(call[0] + ", " + call[1] + ", " + origin + ")"), text(call[0] + ")"), call[0]);
+        }
+        assertEquals(text("bins(datespanFromText('[2020-01-01, 2020-01-20]'), " + week
+                + ", DATE '2000-01-03')"),
+                text("bins(datespanFromText('[2020-01-01, 2020-01-20]'), " + week + ")"));
     }
 
     /**
