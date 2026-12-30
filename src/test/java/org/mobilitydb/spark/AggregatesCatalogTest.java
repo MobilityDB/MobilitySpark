@@ -28,6 +28,7 @@ package org.mobilitydb.spark;
 import functions.GeneratedFunctions;
 import java.net.URISyntaxException;
 import java.nio.file.Paths;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.apache.spark.sql.SparkSession;
 import org.junit.jupiter.api.AfterAll;
@@ -83,6 +84,24 @@ class AggregatesCatalogTest {
 
     private static String answer(String sql) {
         return (String) value(sql);
+    }
+
+    /** The rows of a query: the list of its VALUES. */
+    private static final Pattern ROWS = Pattern.compile("FROM VALUES (.*?) AS t\\(s\\)", Pattern.DOTALL);
+
+    private static final String NULL_ROW = "(CAST(NULL AS STRING))";
+
+    /** The query over its rows with a NULL row before the first and one after the last. An append
+     * takes its rows in the order of their time, which a query states by reading them from one
+     * partition. */
+    private static String amongNullRows(String sql) {
+        String rows = ROWS.matcher(sql).replaceAll("FROM VALUES " + NULL_ROW + ", $1, " + NULL_ROW + " AS t(s)");
+        return sql.contains("(append") ? rows.replace("REPARTITION(2)", "COALESCE(1)") : rows;
+    }
+
+    /** The query over NULL rows alone. */
+    private static String overNullRowsAlone(String sql) {
+        return ROWS.matcher(sql).replaceAll("FROM VALUES " + NULL_ROW + ", " + NULL_ROW + " AS t(s)");
     }
 
     /** Each aggregate name of the catalog the surface registers, registered. */
@@ -561,7 +580,7 @@ class AggregatesCatalogTest {
             "SELECT rasterAsHexWKB(rasterUnion(v, 1, 'SUM'), 'NDR') FROM (SELECT /*+ REPARTITION(2) */ rasterFromHexWKB(s) AS v FROM VALUES ('0100000200000000000000F03F000000000000F0BF0000000000000000000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00'), ('0100000200000000000000F03F000000000000F0BF0000000000000840000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00') AS t(s))",
             "0100000100000000000000F03F000000000000F0BF0000000000000000000000000000084000000000000000000000000000000000110F0000060003004A003C1CC60000803F00000040000040400000803F000000400000404000008040003C1CC60000C04000008040003C1CC60000C0400000E04000000041000010410000E0400000004100001041"},
         {"sameAlignmentAgg(raster)",
-            "SELECT CASE WHEN sameAlignmentAgg(v) THEN 'true' ELSE 'false' END FROM (SELECT /*+ REPARTITION(2) */ rasterFromHexWKB(s) AS v FROM VALUES ('0100000200000000000000F03F000000000000F0BF0000000000000000000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00'), ('0100000200000000000000F03F000000000000F0BF0000000000000840000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00') AS t(s))",
+            "SELECT CASE WHEN sameAlignmentAgg(v) THEN 'true' WHEN NOT sameAlignmentAgg(v) THEN 'false' END FROM (SELECT /*+ REPARTITION(2) */ rasterFromHexWKB(s) AS v FROM VALUES ('0100000200000000000000F03F000000000000F0BF0000000000000000000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00'), ('0100000200000000000000F03F000000000000F0BF0000000000000840000000000000084000000000000000000000000000000000110F0000030003004A003C1CC60000803F000000400000404000008040003C1CC60000C0400000E04000000041000010410600000A0014001E00280032003C00460050005A00') AS t(s))",
             "true"},
         {"setUnionAgg(cbuffer)",
             "SELECT asText(setUnionAgg(v), 6) FROM (SELECT /*+ REPARTITION(2) */ cbufferFromText(s) AS v FROM VALUES ('Cbuffer(Point(1 1),0.5)'), ('Cbuffer(Point(2 2),0.5)') AS t(s))",
@@ -928,6 +947,20 @@ class AggregatesCatalogTest {
     Stream<DynamicTest> theOverloadAnswersWhatMobilityDBAnswers() {
         return Stream.of(OVERLOADS)
             .map(c -> DynamicTest.dynamicTest(c[0], () -> assertEquals(c[2], answer(c[1]))));
+    }
+
+    /** An aggregate skips a NULL row: among NULL rows it answers what it answers without them. */
+    @TestFactory
+    Stream<DynamicTest> theOverloadSkipsANullRow() {
+        return Stream.of(OVERLOADS)
+            .map(c -> DynamicTest.dynamicTest(c[0], () -> assertEquals(c[2], answer(amongNullRows(c[1])))));
+    }
+
+    /** An aggregate over NULL rows alone has nothing to answer from: it answers NULL. */
+    @TestFactory
+    Stream<DynamicTest> theOverloadOverNullRowsAloneIsNull() {
+        return Stream.of(OVERLOADS)
+            .map(c -> DynamicTest.dynamicTest(c[0], () -> assertEquals(null, answer(overNullRowsAlone(c[1])))));
     }
 
     /** Each overload of summaryStatsAgg: its query over the two rasters of the raster cases
