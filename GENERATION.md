@@ -19,6 +19,15 @@ writes it, and how MobilitySpark meets each part of it.
   MobilityKafka stage the same file from the same place. One generator with one home is what keeps
   the surface from drifting between engines; three copies of it drifted by 202 lines before JMEOS
   took ownership.
+
+  Spark and Flink carry a MEOS value in the same way. Each SQL type is one type of the engine, a
+  user-defined type in Spark and a `RAW` type in Flink, and both types hold the same bytes: the
+  memory image of the value where the catalog states one for its C type, its WKB for a cell, and
+  its text for a `box2d` and a `box3d`. A native pointer never crosses the engine, so Spark
+  shuffles and caches a value. An overload is chosen, and its result type with it, from the types
+  of the arguments while the engine plans the query. A name that Spark or Flink owns is registered
+  under the name the catalog states for it, `altSqlName` (`stboxRound`, `spanLower`), so a query
+  writes no quoted name, and every function has the same name in both engines.
 - The generator reads two inputs, both derived in CI from upstream MobilityDB master: the MEOS-API
   catalog `tools/meos-idl.json`, derived by the shared `provision-meos` action
   (`mobilitydb-ref: master`), and the JMEOS jar `org.jmeos:meos` (its `javap` surface), built from
